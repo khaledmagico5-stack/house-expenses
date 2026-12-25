@@ -1,0 +1,274 @@
+/**
+ * مصاريف البيت — Apps Script web app
+ * Backend for the household expense page. Deploy: Execute as Me, Access: Anyone.
+ */
+const SHEET_ID = '117bh3GbmOufKr67VLfdm6OhunVCSTt2Y5jx931WsiZc';
+const DEFAULT_CODE = '481927';
+const T = { EXP: 'مصاريف', BUD: 'ميزانيات', CAT: 'فئات', SET: 'إعدادات' };
+const HDR = {};
+HDR[T.EXP] = ['id', 'date', 'person', 'category', 'amount', 'note', 'month', 'created_at'];
+HDR[T.BUD] = ['month', 'category', 'amount', 'updated_at'];
+HDR[T.CAT] = ['name', 'active', 'sort'];
+HDR[T.SET] = ['key', 'value'];
+
+function out_(obj) {
+  return ContentService.createTextOutput(JSON.stringify(obj))
+    .setMimeType(ContentService.MimeType.JSON);
+}
+
+function code_() {
+  var p = PropertiesService.getScriptProperties();
+  var c = p.getProperty('CODE');
+  if (!c) { p.setProperty('CODE', DEFAULT_CODE); c = DEFAULT_CODE; }
+  return c;
+}
+
+function sheet_(name) {
+  var ss = SpreadsheetApp.openById(SHEET_ID);
+  var sh = ss.getSheetByName(name);
+  if (!sh) {
+    sh = ss.insertSheet(name);
+    sh.appendRow(HDR[name]);
+  }
+  return sh;
+}
+
+function rows_(name) {
+  var sh = sheet_(name);
+  var v = sh.getDataRange().getValues();
+  if (!v || v.length < 2) return [];
+  var h = v[0];
+  var res = [];
+  for (var i = 1; i < v.length; i++) {
+    var r = v[i];
+    if (String(r.join('')) === '') continue;
+    var o = {};
+    for (var j = 0; j < h.length; j++) o[String(h[j])] = r[j];
+    res.push(o);
+  }
+  return res;
+}
+
+function rewrite_(sh, name, objs) {
+  var hdr = HDR[name];
+  var data = [hdr];
+  for (var i = 0; i < objs.length; i++) {
+    var row = [];
+    for (var j = 0; j < hdr.length; j++) row.push(objs[i][hdr[j]] === undefined ? '' : objs[i][hdr[j]]);
+    data.push(row);
+  }
+  sh.clearContents();
+  sh.getRange(1, 1, data.length, hdr.length).setValues(data);
+}
+
+function fmtDate_(v) {
+  if (v instanceof Date) return Utilities.formatDate(v, Session.getScriptTimeZone(), 'yyyy-MM-dd');
+  return String(v).slice(0, 10);
+}
+
+function prevMonth_(month) {
+  var y = Number(month.slice(0, 4));
+  var m = Number(month.slice(5, 7));
+  m = m - 1;
+  if (m === 0) { m = 12; y = y - 1; }
+  return y + '-' + (m < 10 ? '0' + m : String(m));
+}
+
+function payload_(month) {
+  var cats = rows_(T.CAT)
+    .filter(function (r) { return String(r.name) && String(r.active) !== '0' && String(r.active) !== 'false'; })
+    .sort(function (a, b) { return (Number(a.sort) || 0) - (Number(b.sort) || 0); })
+    .map(function (r) { return String(r.name); });
+
+  var allBud = rows_(T.BUD);
+  var budgets = {};
+  allBud.forEach(function (r) {
+    if (String(r.month) === month) budgets[String(r.category)] = Number(r.amount) || 0;
+  });
+
+  var prev = prevMonth_(month);
+  var allExp = rows_(T.EXP);
+  var expenses = [];
+  var prevSpend = {};
+  var months = {};
+  allBud.forEach(function (r) { months[String(r.month)] = 1; });
+  allExp.forEach(function (r) {
+    var mo = String(r.month || fmtDate_(r.date).slice(0, 7));
+    months[mo] = 1;
+    if (mo === prev) {
+      var pc = String(r.category);
+      prevSpend[pc] = (prevSpend[pc] || 0) + (Number(r.amount) || 0);
+    }
+    if (mo === month) {
+      expenses.push({
+        id: String(r.id),
+        date: fmtDate_(r.date),
+        person: String(r.person) === 'p2' ? 'p2' : 'p1',
+        category: String(r.category),
+        amount: Number(r.amount) || 0,
+        note: String(r.note || '')
+      });
+    }
+  });
+
+  var set = {};
+  rows_(T.SET).forEach(function (r) { set[String(r.key)] = String(r.value); });
+
+  var monthList = Object.keys(months).filter(function (m) { return /^\d{4}-\d{2}$/.test(m); }).sort();
+
+  return {
+    ok: true,
+    month: month,
+    prevMonth: prev,
+    cats: cats,
+    budgets: budgets,
+    prevSpend: prevSpend,
+    expenses: expenses,
+    people: { p1: set.p1_name || 'خالد', p2: set.p2_name || 'زوجتي' },
+    currency: set.currency || 'ج.م',
+    months: monthList
+  };
+}
+
+function doGet(e) {
+  try {
+    var p = (e && e.parameter) || {};
+    if (String(p.code || '') !== code_()) return out_({ ok: false, err: 'auth' });
+    var month = String(p.month || '');
+    if (!/^\d{4}-\d{2}$/.test(month)) {
+      month = Utilities.formatDate(new Date(), Session.getScriptTimeZone(), 'yyyy-MM');
+    }
+    return out_(payload_(month));
+  } catch (err) {
+    return out_({ ok: false, err: 'server', msg: String(err) });
+  }
+}
+
+function doPost(e) {
+  try {
+    var body = JSON.parse((e && e.postData && e.postData.contents) || '{}');
+    if (String(body.code || '') !== code_()) return out_({ ok: false, err: 'auth' });
+    var lock = LockService.getScriptLock();
+    lock.waitLock(25000);
+    try {
+      return out_(handle_(body));
+    } finally {
+      lock.releaseLock();
+    }
+  } catch (err) {
+    return out_({ ok: false, err: 'server', msg: String(err) });
+  }
+}
+
+function handle_(b) {
+  var a = String(b.action || '');
+
+  if (a === 'add') {
+    var amt = Number(b.amount);
+    if (!(amt > 0)) return { ok: false, err: 'amount' };
+    var date = String(b.date || '').slice(0, 10);
+    if (!/^\d{4}-\d{2}-\d{2}$/.test(date)) return { ok: false, err: 'date' };
+    var person = String(b.person) === 'p2' ? 'p2' : 'p1';
+    var cat = String(b.category || '').trim();
+    if (!cat) return { ok: false, err: 'category' };
+    var month = date.slice(0, 7);
+    var id = Utilities.getUuid().replace(/-/g, '').slice(0, 10);
+    sheet_(T.EXP).appendRow([id, date, person, cat, amt, String(b.note || '').slice(0, 200), month, new Date()]);
+    var res = payload_(month);
+    res.id = id;
+    return res;
+  }
+
+  if (a === 'budget') {
+    var mo = String(b.month || '');
+    if (!/^\d{4}-\d{2}$/.test(mo)) return { ok: false, err: 'month' };
+    var keep = rows_(T.BUD).filter(function (r) { return String(r.month) !== mo; });
+    var now = new Date();
+    var items = b.items || [];
+    var seen = {};
+    items.forEach(function (it) {
+      var c = String(it.category || '').trim();
+      if (!c || seen[c]) return;
+      seen[c] = 1;
+      keep.push({ month: mo, category: c, amount: Math.max(0, Number(it.amount) || 0), updated_at: now });
+    });
+    rewrite_(sheet_(T.BUD), T.BUD, keep);
+    return payload_(mo);
+  }
+
+  if (a === 'copyBudget') {
+    var from = String(b.from || '');
+    var to = String(b.to || '');
+    if (!/^\d{4}-\d{2}$/.test(from) || !/^\d{4}-\d{2}$/.test(to)) return { ok: false, err: 'month' };
+    var keep2 = rows_(T.BUD).filter(function (r) { return String(r.month) !== to; });
+    var now2 = new Date();
+    var n = 0;
+    rows_(T.BUD).forEach(function (r) {
+      if (String(r.month) !== from) return;
+      keep2.push({ month: to, category: String(r.category), amount: Number(r.amount) || 0, updated_at: now2 });
+      n++;
+    });
+    rewrite_(sheet_(T.BUD), T.BUD, keep2);
+    var r2 = payload_(to);
+    r2.copied = n;
+    return r2;
+  }
+
+  if (a === 'categories') {
+    var items2 = b.items || [];
+    var out = [];
+    var s = 0;
+    items2.forEach(function (it) {
+      var name = String(it.name || '').trim();
+      if (!name) return;
+      s++;
+      out.push({ name: name, active: it.active === false || String(it.active) === '0' ? 0 : 1, sort: s });
+    });
+    rewrite_(sheet_(T.CAT), T.CAT, out);
+    var mo2 = String(b.month || '');
+    if (!/^\d{4}-\d{2}$/.test(mo2)) mo2 = Utilities.formatDate(new Date(), Session.getScriptTimeZone(), 'yyyy-MM');
+    return payload_(mo2);
+  }
+
+  if (a === 'names') {
+    var set = rows_(T.SET);
+    var p1 = String(b.p1 || '').trim() || 'خالد';
+    var p2 = String(b.p2 || '').trim() || 'زوجتي';
+    var done = false, done2 = false;
+    set.forEach(function (r) {
+      if (String(r.key) === 'p1_name') { r.value = p1; done = true; }
+      if (String(r.key) === 'p2_name') { r.value = p2; done2 = true; }
+    });
+    if (!done) set.push({ key: 'p1_name', value: p1 });
+    if (!done2) set.push({ key: 'p2_name', value: p2 });
+    rewrite_(sheet_(T.SET), T.SET, set);
+    var mo3 = String(b.month || '');
+    if (!/^\d{4}-\d{2}$/.test(mo3)) mo3 = Utilities.formatDate(new Date(), Session.getScriptTimeZone(), 'yyyy-MM');
+    return payload_(mo3);
+  }
+
+  if (a === 'pass') {
+    var nc = String(b.new || '').trim();
+    if (!/^\d{6}$/.test(nc)) return { ok: false, err: 'format' };
+    PropertiesService.getScriptProperties().setProperty('CODE', nc);
+    return { ok: true, changed: true };
+  }
+
+  if (a === 'delete') {
+    var id2 = String(b.id || '');
+    if (!id2) return { ok: false, err: 'id' };
+    var sh = sheet_(T.EXP);
+    var vals = sh.getDataRange().getValues();
+    for (var i = 1; i < vals.length; i++) {
+      if (String(vals[i][0]) === id2) {
+        sh.deleteRow(i + 1);
+        var mo4 = String(b.month || vals[i][6] || '');
+        if (!/^\d{4}-\d{2}$/.test(mo4)) mo4 = Utilities.formatDate(new Date(), Session.getScriptTimeZone(), 'yyyy-MM');
+        return payload_(mo4);
+      }
+    }
+    return { ok: false, err: 'notfound' };
+  }
+
+  return { ok: false, err: 'action' };
+}
