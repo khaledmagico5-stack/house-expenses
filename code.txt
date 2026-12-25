@@ -35,7 +35,10 @@ function sheet_(name) {
 
 function rows_(name) {
   var sh = sheet_(name);
-  var v = sh.getDataRange().getValues();
+  var last = sh.getLastRow();
+  if (last < 2) return [];
+  var hdr = HDR[name];
+  var v = sh.getRange(1, 1, last, hdr.length).getValues();
   if (!v || v.length < 2) return [];
   var h = v[0];
   var res = [];
@@ -93,7 +96,7 @@ function payload_(month) {
   var months = {};
   allBud.forEach(function (r) { months[String(r.month)] = 1; });
   allExp.forEach(function (r) {
-    var mo = String(r.month || fmtDate_(r.date).slice(0, 7));
+    var mo = fmtDate_(r.date).slice(0, 7);
     months[mo] = 1;
     if (mo === prev) {
       var pc = String(r.category);
@@ -174,6 +177,7 @@ function handle_(b) {
     var month = date.slice(0, 7);
     var id = Utilities.getUuid().replace(/-/g, '').slice(0, 10);
     sheet_(T.EXP).appendRow([id, date, person, cat, amt, String(b.note || '').slice(0, 200), month, new Date()]);
+    SpreadsheetApp.flush();
     var res = payload_(month);
     res.id = id;
     return res;
@@ -193,6 +197,7 @@ function handle_(b) {
       keep.push({ month: mo, category: c, amount: Math.max(0, Number(it.amount) || 0), updated_at: now });
     });
     rewrite_(sheet_(T.BUD), T.BUD, keep);
+    SpreadsheetApp.flush();
     return payload_(mo);
   }
 
@@ -268,6 +273,16 @@ function handle_(b) {
       }
     }
     return { ok: false, err: 'notfound' };
+  }
+
+  if (a === 'debug') {
+    var sh1 = sheet_(T.EXP), sh2 = sheet_(T.BUD);
+    var e1 = rows_(T.EXP), e2 = rows_(T.BUD);
+    return { ok: true,
+      expLastRow: sh1.getLastRow(), budLastRow: sh2.getLastRow(),
+      expRows: e1.length, budRows: e2.length,
+      sampleExp: e1.slice(-2), sampleBud: e2.slice(-2),
+      expHeader: sh1.getRange(1,1,1,8).getValues()[0] };
   }
 
   return { ok: false, err: 'action' };
