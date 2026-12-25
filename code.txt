@@ -65,8 +65,11 @@ function rewrite_(sh, name, objs) {
 }
 
 function fmtDate_(v) {
-  if (v instanceof Date) return Utilities.formatDate(v, Session.getScriptTimeZone(), 'yyyy-MM-dd');
+  if (v instanceof Date) return v.toISOString().slice(0, 10);
   return String(v).slice(0, 10);
+}
+function fmtMonth_(v) {
+  return fmtDate_(v).slice(0, 7);
 }
 
 function prevMonth_(month) {
@@ -86,7 +89,7 @@ function payload_(month) {
   var allBud = rows_(T.BUD);
   var budgets = {};
   allBud.forEach(function (r) {
-    if (String(r.month) === month) budgets[String(r.category)] = Number(r.amount) || 0;
+    if (fmtMonth_(r.month) === month) budgets[String(r.category)] = Number(r.amount) || 0;
   });
 
   var prev = prevMonth_(month);
@@ -94,7 +97,7 @@ function payload_(month) {
   var expenses = [];
   var prevSpend = {};
   var months = {};
-  allBud.forEach(function (r) { months[String(r.month)] = 1; });
+  allBud.forEach(function (r) { months[fmtMonth_(r.month)] = 1; });
   allExp.forEach(function (r) {
     var mo = fmtDate_(r.date).slice(0, 7);
     months[mo] = 1;
@@ -186,7 +189,7 @@ function handle_(b) {
   if (a === 'budget') {
     var mo = String(b.month || '');
     if (!/^\d{4}-\d{2}$/.test(mo)) return { ok: false, err: 'month' };
-    var keep = rows_(T.BUD).filter(function (r) { return String(r.month) !== mo; });
+    var keep = rows_(T.BUD).filter(function (r) { return fmtMonth_(r.month) !== mo; });
     var now = new Date();
     var items = b.items || [];
     var seen = {};
@@ -205,11 +208,11 @@ function handle_(b) {
     var from = String(b.from || '');
     var to = String(b.to || '');
     if (!/^\d{4}-\d{2}$/.test(from) || !/^\d{4}-\d{2}$/.test(to)) return { ok: false, err: 'month' };
-    var keep2 = rows_(T.BUD).filter(function (r) { return String(r.month) !== to; });
+    var keep2 = rows_(T.BUD).filter(function (r) { return fmtMonth_(r.month) !== to; });
     var now2 = new Date();
     var n = 0;
     rows_(T.BUD).forEach(function (r) {
-      if (String(r.month) !== from) return;
+      if (fmtMonth_(r.month) !== from) return;
       keep2.push({ month: to, category: String(r.category), amount: Number(r.amount) || 0, updated_at: now2 });
       n++;
     });
