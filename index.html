@@ -329,10 +329,14 @@ function tryCode(){
     .catch(function(){ el("gateMsg").textContent="مش عارف أوصل. اتأكد من النت."; gateBuf=""; drawGate(); });
 }
 
+var SCR = "add";
+function syncTop(){
+  try{ el("whoTop").textContent = monthName(SCR==="budget" ? (S.bMonth||S.month) : S.month); }catch(e){}
+}
 /* ---------- app ---------- */
 function start(d){
   if(!S.month) S.month = d.month || thisMonth();
-  if(!S.bMonth) S.bMonth = localStorage.getItem("hb.bmonth") || nextMonth(S.month);
+  S.bMonth = S.month; // الميزانية تفتح دايماً على الشهر اللي هو شايفه
   S.data = d;
   if(!S.cat && d.cats.length) S.cat = d.cats[0];
   renderAll();
@@ -345,6 +349,7 @@ function renderAll(){
   el("pBtn1").textContent = d.people.p1;
   el("pBtn2").textContent = d.people.p2;
   el("whoTop").textContent = monthName(S.month);
+  syncTop();
   el("setP1").value = d.people.p1;
   el("setP2").value = d.people.p2;
   document.querySelectorAll(".person").forEach(function(b){ b.classList.toggle("on", b.dataset.p===S.person); });
@@ -541,6 +546,7 @@ function dayLabel(dstr){
 function renderBudget(){
   var d=S.data;
   el("bLabel").textContent = monthName(S.bMonth);
+  syncTop();
   var box=el("budRows"); box.innerHTML="";
   var bset = S.bud[S.bMonth];
   var bsub = S.budS[S.bMonth];
@@ -674,6 +680,9 @@ function renderCatsSettings(){
 
 /* ---------- nav ---------- */
 function show(scr){
+  var was = SCR; SCR = scr;
+  if(scr==="budget" && was!=="budget") S.bMonth = S.month;
+  syncTop();
   ["add","month","budget","set"].forEach(function(s){ el("s-"+s).classList.toggle("hide", s!==scr); });
   document.querySelectorAll("#nav button").forEach(function(b){ b.classList.toggle("on", b.dataset.s===scr); });
   el("scrTitle").textContent = {add:"سجّل مصروف", month:"الشهر", budget:"الميزانية", set:"إعدادات"}[scr];
