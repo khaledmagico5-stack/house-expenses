@@ -310,7 +310,7 @@ function tryCode(){
 /* ---------- app ---------- */
 function start(d){
   if(!S.month) S.month = d.month || thisMonth();
-  if(!S.bMonth) S.bMonth = nextMonth(S.month);
+  if(!S.bMonth) S.bMonth = localStorage.getItem("hb.bmonth") || nextMonth(S.month);
   S.data = d;
   if(!S.cat && d.cats.length) S.cat = d.cats[0];
   renderAll();
@@ -517,6 +517,7 @@ function saveBudget(){
   apiPost({action:"budget", month:S.bMonth, items:items}).then(function(d){
     if(!d.ok){ el("budHint").textContent="مش عارف أحفظ، جرّب تاني."; return; }
     S.bud[S.bMonth]=d.budgets||{};
+    localStorage.setItem("hb.bmonth",S.bMonth);
     if(d.month===S.month){ S.data=d; }
     el("budHint").textContent="اتحفظ ✓";
     renderAll(); toast("الميزانية اتحفظت");
@@ -575,8 +576,8 @@ function loadB(m){
     else { S.bud[m]={}; if(m===S.bMonth) renderBudget(); }
   }).catch(function(){ S.bud[m]={}; if(m===S.bMonth) renderBudget(); });
 }
-el("bPrev").onclick=function(){ S.bMonth=prevMonth(S.bMonth); renderBudget(); loadB(S.bMonth); };
-el("bNext").onclick=function(){ S.bMonth=nextMonth(S.bMonth); renderBudget(); loadB(S.bMonth); };
+el("bPrev").onclick=function(){ S.bMonth=prevMonth(S.bMonth); localStorage.setItem("hb.bmonth",S.bMonth); renderBudget(); loadB(S.bMonth); };
+el("bNext").onclick=function(){ S.bMonth=nextMonth(S.bMonth); localStorage.setItem("hb.bmonth",S.bMonth); renderBudget(); loadB(S.bMonth); };
 el("budSave").onclick=saveBudget;
 el("budCopy").onclick=copyBudget;
 el("setNames").onclick=function(){
