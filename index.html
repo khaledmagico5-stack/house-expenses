@@ -336,7 +336,7 @@ function syncTop(){
 /* ---------- app ---------- */
 function start(d){
   if(!S.month) S.month = d.month || thisMonth();
-  S.bMonth = S.month; // الميزانية تفتح دايماً على الشهر اللي هو شايفه
+  S.bMonth = nextMonth(S.month); // الميزانية تفتح على الشهر اللي جاي
   S.data = d;
   if(!S.cat && d.cats.length) S.cat = d.cats[0];
   renderAll();
@@ -681,7 +681,7 @@ function renderCatsSettings(){
 /* ---------- nav ---------- */
 function show(scr){
   var was = SCR; SCR = scr;
-  if(scr==="budget" && was!=="budget") S.bMonth = S.month;
+  if(scr==="budget" && was!=="budget") S.bMonth = nextMonth(S.month);
   syncTop();
   ["add","month","budget","set"].forEach(function(s){ el("s-"+s).classList.toggle("hide", s!==scr); });
   document.querySelectorAll("#nav button").forEach(function(b){ b.classList.toggle("on", b.dataset.s===scr); });
