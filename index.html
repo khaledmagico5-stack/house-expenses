@@ -511,6 +511,7 @@ function renderBudget(){
   });
 }
 function saveBudget(){
+  if(!S.bud[S.bMonth] && S.bMonth!==S.month){ el("budHint").textContent="لسه بنجيب ميزانية الشهر… استنى ثانية وجرّب تاني."; return; }
   var items=[];
   el("budRows").querySelectorAll("input").forEach(function(i){ items.push({category:i.dataset.cat, amount:+i.value||0}); });
   el("budHint").textContent="بنحفظ…";
